@@ -157,7 +157,7 @@ validate_dir() {
     die "invalid folder '$1': it must be one line"
   fi
   case "$1" in
-    /* | '~/'*) ;;
+    /* | \~/*) ;;
     *) die "invalid folder '$1': use an absolute path or one starting with ~/" ;;
   esac
 }
