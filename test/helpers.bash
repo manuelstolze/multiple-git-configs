@@ -8,7 +8,7 @@ SCRIPT="$REPO_ROOT/script/setup-git-configs.sh"
 STUB_DIR="$REPO_ROOT/test/stub"
 
 # Bash used to run the script. CI on macOS sets it to /bin/bash (3.2).
-SCRIPT_BASH="${SCRIPT_BASH:-bash}"
+SCRIPT_BASH="$(command -v "${SCRIPT_BASH:-bash}")"
 
 DEFAULT_NAME="Default User"
 DEFAULT_EMAIL="default@example.com"

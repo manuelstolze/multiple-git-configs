@@ -29,3 +29,22 @@ setup() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"Usage:"* ]]
 }
+
+@test "an unknown command exits non-zero and names it" {
+  run_script frobnicate
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"frobnicate"* ]]
+}
+
+@test "git missing from PATH gives a clear error" {
+  empty_bin="$BATS_TEST_TMPDIR/empty-bin"
+  mkdir -p "$empty_bin"
+  PATH="$empty_bin" run "$SCRIPT_BASH" "$SCRIPT" list </dev/null
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"git was not found on PATH"* ]]
+}
+
+@test "the script installs nothing and never uses sudo" {
+  run grep -nE 'sudo|apt-get|yum|brew' "$SCRIPT"
+  [ "$status" -eq 1 ]
+}

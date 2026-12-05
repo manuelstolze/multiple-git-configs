@@ -1,95 +1,122 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# setup-git-configs.sh - manage profile-based Git identities.
+#
+# Each profile is a small Git config file holding user.name and user.email.
+# The global Git config includes it with includeIf rules that match a folder
+# (gitdir:) or a remote URL (hasconfig:remote.*.url:). All changes go through
+# `git config`; the script never overwrites the global config, never installs
+# software, and never sets anything but the identity and the include paths.
+#
+# Runs under bash 3.2 (macOS default) and bash 5.
 
-# Function to check if a command exists
-command_exists() {
-  command -v "$1" >/dev/null 2>&1
+set -euo pipefail
+
+PROG="${0##*/}"
+MIN_REMOTE_GIT_MAJOR=2
+MIN_REMOTE_GIT_MINOR=36
+DRY_RUN=0
+
+usage() {
+  cat <<EOF
+Usage:
+  $PROG add <profile> [--name <name>] [--email <email>]
+                      [--dir <folder>]... [--remote <pattern>]... [--dry-run]
+  $PROG list
+  $PROG remove <profile> [--dry-run]
+  $PROG help | -h | --help
+
+Commands:
+  add       Create or update a profile and include it for each rule.
+  list      Show every managed profile with its identity and rules.
+  remove    Delete a profile's include rules and its profile file.
+  help      Show this help.
+
+Options:
+  --name <name>       user.name for the profile.
+  --email <email>     user.email for the profile (must contain @).
+  --dir <folder>      Use the profile in every repository below <folder>.
+                      Absolute or starting with ~/; a trailing / is added.
+                      Repeatable.
+  --remote <pattern>  Use the profile in every repository with a remote URL
+                      matching <pattern>, e.g. 'git@github.com:acme/**'.
+                      Needs Git ${MIN_REMOTE_GIT_MAJOR}.${MIN_REMOTE_GIT_MINOR} or newer. Repeatable.
+  --dry-run           Print the planned changes and write nothing.
+  -h, --help          Show this help.
+
+Profiles are stored in \${XDG_CONFIG_HOME:-~/.config}/git/profiles/<profile>.gitconfig.
+Missing values are prompted for when stdin is a terminal; otherwise they
+are an error.
+EOF
 }
 
-# Function to install git
-install_git() {
-  if command_exists git; then
-    echo "Git is already installed."
+die() {
+  printf '%s: error: %s\n' "$PROG" "$*" >&2
+  exit 1
+}
+
+usage_error() {
+  printf '%s: error: %s\n' "$PROG" "$*" >&2
+  printf "Run '%s help' for usage.\n" "$PROG" >&2
+  exit 1
+}
+
+# Fail unless git is on PATH.
+require_git() {
+  command -v git >/dev/null 2>&1 ||
+    die "git was not found on PATH. Install Git first; this script does not install software."
+}
+
+# Run a command that changes files, or only print it under --dry-run.
+run() {
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf 'would run:'
+    printf ' %q' "$@"
+    printf '\n'
   else
-    echo "Installing Git..."
-    if command_exists apt-get; then
-      sudo apt-get update && sudo apt-get install -y git
-    elif command_exists yum; then
-      sudo yum install -y git
-    elif command_exists brew; then
-      brew install git
-    else
-      echo "Package manager not found. You must manually install Git."
-      exit 1
-    fi
+    "$@"
   fi
 }
 
-# Function to create directories if they don't exist
-create_dirs() {
-  for dir in ~/work ~/personal; do
-    if [ ! -d "$dir" ]; then
-      echo "Creating directory $dir..."
-      mkdir -p "$dir"
-    else
-      echo "Directory $dir already exists, skipping creation."
-    fi
-  done
+cmd_add() {
+  die "add is not implemented yet"
 }
 
-# Function to create .gitconfig files
-create_gitconfigs() {
-  echo "Creating .gitconfig files..."
-
-  # Prompt for user information
-  read -rp "Enter your full name: " full_name
-  read -rp "Enter your work email address: " work_email
-  read -rp "Enter your personal email address: " personal_email
-
-  # Create main .gitconfig
-  cat > ~/.gitconfig << EOF
-[user]
-	name = $full_name
-	# email = placeholder
-[alias]
-	lg = log --color --graph --pretty=format:'%Cred%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit
-
-# Use context related config
-[includeIf "gitdir:~/work/"]
-	path = .gitconfig-work
-[includeIf "gitdir:~/personal/"]
-	path = .gitconfig-personal
-EOF
-
-  # Create .gitconfig-techem
-  cat > ~/.gitconfig-work << EOF
-[user]
-	name = $full_name
-	email = $work_email
-[alias]
-	lg = log --color --graph --pretty=format:'%Cred%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit
-[core]
-	autocrlf = input
-[http]
-	sslVerify = false
-EOF
-
-  # Create .gitconfig-personal
-  cat > ~/.gitconfig-personal << EOF
-[user]
-	name = $full_name
-	email = $personal_email
-[alias]
-	lg = log --color --graph --pretty=format:'%Cred%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit
-[core]
-	autocrlf = input
-[http]
-	sslVerify = true
-EOF
+cmd_list() {
+  die "list is not implemented yet"
 }
 
-# Main execution
-install_git
-create_dirs
-create_gitconfigs
+cmd_remove() {
+  die "remove is not implemented yet"
+}
 
-echo "Git installation and configuration complete."
+main() {
+  if [ "$#" -eq 0 ]; then
+    usage
+    return 0
+  fi
+
+  local command="$1"
+  shift
+  case "$command" in
+    help | -h | --help)
+      usage
+      ;;
+    add)
+      require_git
+      cmd_add "$@"
+      ;;
+    list)
+      require_git
+      cmd_list "$@"
+      ;;
+    remove)
+      require_git
+      cmd_remove "$@"
+      ;;
+    *)
+      usage_error "unknown command: $command"
+      ;;
+  esac
+}
+
+main "$@"
