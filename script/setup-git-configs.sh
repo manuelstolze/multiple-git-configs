@@ -223,7 +223,11 @@ ensure_include() {
   fi
   backup_once
   run git config --global --add "$key" "$file"
-  printf 'Added rule: %s (in %s)\n' "$condition" "$(global_config_path)"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf 'Would add rule: %s (in %s)\n' "$condition" "$(global_config_path)"
+  else
+    printf 'Added rule: %s (in %s)\n' "$condition" "$(global_config_path)"
+  fi
 }
 
 cmd_add() {
@@ -270,6 +274,10 @@ cmd_add() {
       --remote=*)
         REMOTES[REMOTE_COUNT]="${1#*=}"
         REMOTE_COUNT=$((REMOTE_COUNT + 1))
+        shift
+        ;;
+      --dry-run)
+        DRY_RUN=1
         shift
         ;;
       -h | --help)
@@ -350,7 +358,11 @@ cmd_add() {
     ensure_include "hasconfig:remote.*.url:${REMOTES[i]}" "$file"
     i=$((i + 1))
   done
-  printf "Profile '%s' is stored in %s\n" "$profile" "$file"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf "Dry run: profile '%s' would be stored in %s; nothing was written.\n" "$profile" "$file"
+  else
+    printf "Profile '%s' is stored in %s\n" "$profile" "$file"
+  fi
 }
 
 cmd_list() {

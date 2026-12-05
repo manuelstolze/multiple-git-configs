@@ -292,3 +292,23 @@ setup() {
   run git config --global --get-all 'includeIf.hasconfig:remote.*.url:git@github.com:acme/**.path'
   [ "${#lines[@]}" -eq 1 ]
 }
+
+# --- dry run (R6) ---------------------------------------------------------
+
+@test "add --dry-run prints the plan and leaves HOME unchanged" {
+  set_default_identity
+  before="$(snapshot_home)"
+  run_script add acme --name "Jane Doe" --email jane@acme.example \
+    --dir "$HOME/src/acme" --remote 'git@github.com:acme/**' --dry-run
+  [ "$status" -eq 0 ]
+  [ "$(snapshot_home)" = "$before" ]
+  [ "$(count_backups)" -eq 0 ]
+  [ ! -e "$PROFILES_DIR/acme.gitconfig" ]
+  [[ "$output" == *"Would back up"* ]]
+  [[ "$output" == *"Would add rule: gitdir:$HOME/src/acme/"* ]]
+  [[ "$output" == *"Would add rule: hasconfig:remote.*.url:git@github.com:acme/**"* ]]
+  [[ "$output" == *"user.email"*"jane@acme.example"* ]]
+  [[ "$output" == *"nothing was written"* ]]
+  run git config --global --get-regexp '^includeif\.'
+  [ "$status" -ne 0 ]
+}
