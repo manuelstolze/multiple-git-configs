@@ -15,6 +15,7 @@ PROG="${0##*/}"
 MIN_REMOTE_GIT_MAJOR=2
 MIN_REMOTE_GIT_MINOR=36
 DRY_RUN=0
+BACKUP_DONE=0
 
 usage() {
   cat <<EOF
@@ -188,6 +189,29 @@ set_profile_value() {
   run git config --file "$file" --replace-all "$key" "$value"
 }
 
+# Before the first change to an existing global config in this run, copy
+# it to <config>.bak.<timestamp> next to it and print the backup's path.
+backup_once() {
+  local config backup stamp n
+  [ "$BACKUP_DONE" -eq 0 ] || return 0
+  BACKUP_DONE=1
+  config="$(global_config_path)"
+  [ -f "$config" ] || return 0
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  backup="$config.bak.$stamp"
+  n=1
+  while [ -e "$backup" ]; do
+    backup="$config.bak.$stamp-$n"
+    n=$((n + 1))
+  done
+  run cp -p "$config" "$backup"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf 'Would back up %s to %s\n' "$config" "$backup"
+  else
+    printf 'Backup: %s\n' "$backup"
+  fi
+}
+
 # Add includeIf.<condition>.path = <file> to the global config unless present.
 ensure_include() {
   local condition="$1" file="$2" key existing
@@ -197,6 +221,7 @@ ensure_include() {
     printf 'Rule already present: %s\n' "$condition"
     return 0
   fi
+  backup_once
   run git config --global --add "$key" "$file"
   printf 'Added rule: %s (in %s)\n' "$condition" "$(global_config_path)"
 }

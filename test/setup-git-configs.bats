@@ -252,3 +252,43 @@ setup() {
   run_script_old_git add acme --name "Jane Doe" --email jane@acme.example --dir "$HOME/src/acme"
   [ "$status" -eq 0 ]
 }
+
+# --- backups and idempotency (R3, R4) -------------------------------------
+
+@test "the first add against an existing global config writes one backup" {
+  set_default_identity
+  original="$(cksum <"$GLOBAL_CONFIG")"
+  run_script add acme --name "Jane Doe" --email jane@acme.example \
+    --dir "$HOME/src/acme" --remote 'git@github.com:acme/**'
+  [ "$status" -eq 0 ]
+  [ "$(count_backups)" -eq 1 ]
+  backup="$(find "$HOME" -maxdepth 1 -name '.gitconfig.bak.*')"
+  [[ "$output" == *"Backup: $backup"* ]]
+  [ "$(cksum <"$backup")" = "$original" ]
+}
+
+@test "add without an existing global config writes no backup" {
+  run_script add acme --name "Jane Doe" --email jane@acme.example --dir "$HOME/src/acme"
+  [ "$status" -eq 0 ]
+  [ "$(count_backups)" -eq 0 ]
+  [ -f "$GLOBAL_CONFIG" ]
+}
+
+@test "a second identical add changes nothing" {
+  set_default_identity
+  run_script add acme --name "Jane Doe" --email jane@acme.example \
+    --dir "$HOME/src/acme" --remote 'git@github.com:acme/**'
+  [ "$status" -eq 0 ]
+  global_sum="$(cksum <"$GLOBAL_CONFIG")"
+  profile_sum="$(cksum <"$PROFILES_DIR/acme.gitconfig")"
+  run_script add acme --name "Jane Doe" --email jane@acme.example \
+    --dir "$HOME/src/acme" --remote 'git@github.com:acme/**'
+  [ "$status" -eq 0 ]
+  [ "$(cksum <"$GLOBAL_CONFIG")" = "$global_sum" ]
+  [ "$(cksum <"$PROFILES_DIR/acme.gitconfig")" = "$profile_sum" ]
+  [ "$(count_backups)" -eq 1 ]
+  run git config --global --get-all "includeIf.gitdir:$HOME/src/acme/.path"
+  [ "${#lines[@]}" -eq 1 ]
+  run git config --global --get-all 'includeIf.hasconfig:remote.*.url:git@github.com:acme/**.path'
+  [ "${#lines[@]}" -eq 1 ]
+}
