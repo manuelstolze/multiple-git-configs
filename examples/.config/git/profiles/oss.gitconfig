@@ -1,0 +1,4 @@
+# Profile "oss" (~/.config/git/profiles/oss.gitconfig).
+[user]
+	name = Jane Doe
+	email = jane@oss.example

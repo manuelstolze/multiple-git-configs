@@ -1,0 +1,4 @@
+# Profile "acme" (~/.config/git/profiles/acme.gitconfig).
+[user]
+	name = Jane Doe
+	email = jane@acme.example
