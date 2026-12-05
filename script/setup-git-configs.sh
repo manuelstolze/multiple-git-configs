@@ -365,12 +365,176 @@ cmd_add() {
   fi
 }
 
+# Print the condition of every global includeIf entry whose path is $1,
+# one per line. Managed entries are recognized by that path (plan D3).
+includes_for_file() {
+  local entry key value condition
+  while IFS= read -r -d '' entry; do
+    key="${entry%%$'\n'*}"
+    value="${entry#*$'\n'}"
+    [ "$value" = "$1" ] || continue
+    condition="${key#includeif.}"
+    condition="${condition%.path}"
+    printf '%s\n' "$condition"
+  done < <(git config --global -z --get-regexp '^includeif\..*\.path$' 2>/dev/null || true)
+}
+
+# Print the managed profile names whose include exists but whose file is gone.
+orphaned_profiles() {
+  local dir="$1" entry value name
+  while IFS= read -r -d '' entry; do
+    value="${entry#*$'\n'}"
+    case "$value" in
+      "$dir"/*.gitconfig) ;;
+      *) continue ;;
+    esac
+    [ -f "$value" ] && continue
+    name="${value#"$dir"/}"
+    printf '%s\n' "${name%.gitconfig}"
+  done < <(git config --global -z --get-regexp '^includeif\..*\.path$' 2>/dev/null || true) |
+    LC_ALL=C sort -u
+}
+
+describe_rule() {
+  case "$1" in
+    gitdir:*) printf 'folder %s\n' "${1#gitdir:}" ;;
+    'hasconfig:remote.*.url:'*) printf 'remote %s\n' "${1#hasconfig:remote.\*.url:}" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
+print_rules() {
+  local rules condition
+  rules="$(includes_for_file "$1")"
+  if [ -z "$rules" ]; then
+    printf '  rule:  (none)\n'
+    return 0
+  fi
+  while IFS= read -r condition; do
+    printf '  rule:  %s\n' "$(describe_rule "$condition")"
+  done <<<"$rules"
+}
+
 cmd_list() {
-  die "list is not implemented yet"
+  local dir file name found=0
+  case "${1:-}" in
+    -h | --help)
+      usage
+      return 0
+      ;;
+  esac
+  [ "$#" -eq 0 ] || usage_error "list takes no arguments"
+  dir="$(profiles_dir)"
+  for file in "$dir"/*.gitconfig; do
+    [ -f "$file" ] || continue
+    found=1
+    name="${file##*/}"
+    printf '%s\n' "${name%.gitconfig}"
+    printf '  name:  %s\n' "$(git config --file "$file" --get user.name 2>/dev/null || true)"
+    printf '  email: %s\n' "$(git config --file "$file" --get user.email 2>/dev/null || true)"
+    print_rules "$file"
+  done
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    found=1
+    printf '%s (profile file missing)\n' "$name"
+    print_rules "$dir/$name.gitconfig"
+  done < <(orphaned_profiles "$dir")
+  [ "$found" -eq 1 ] || printf 'No profiles in %s\n' "$dir"
+}
+
+# Escape $1 for use as an extended regular expression.
+regex_escape() {
+  printf '%s' "$1" | sed 's/[][\\.*^$+?(){}|]/\\&/g'
+}
+
+# True if section includeIf.<$1> holds any key other than path = $2.
+section_has_other_keys() {
+  local condition="$1" file="$2" entry key value
+  while IFS= read -r -d '' entry; do
+    case "$entry" in
+      *$'\n'*)
+        key="${entry%%$'\n'*}"
+        value="${entry#*$'\n'}"
+        ;;
+      *)
+        key="$entry"
+        value=""
+        ;;
+    esac
+    case "$key" in
+      "includeif.$condition."*) ;;
+      *) continue ;;
+    esac
+    if [ "$key" = "includeif.$condition.path" ] && [ "$value" = "$file" ]; then
+      continue
+    fi
+    return 0
+  done < <(git config --global -z --list 2>/dev/null || true)
+  return 1
+}
+
+# Delete the include of $2 under condition $1; drop the section if empty.
+remove_include() {
+  local condition="$1" file="$2" pattern
+  pattern="^$(regex_escape "$file")\$"
+  backup_once
+  if section_has_other_keys "$condition" "$file"; then
+    run git config --global --unset-all "includeIf.$condition.path" "$pattern"
+  elif ! run git config --global --remove-section "includeIf.$condition"; then
+    # Fallback for Git versions that reject the section name (plan risk).
+    run git config --global --unset-all "includeIf.$condition.path" "$pattern"
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf 'Would remove rule: %s\n' "$condition"
+  else
+    printf 'Removed rule: %s\n' "$condition"
+  fi
 }
 
 cmd_remove() {
-  die "remove is not implemented yet"
+  local profile="" file rules condition
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --dry-run)
+        DRY_RUN=1
+        shift
+        ;;
+      -h | --help)
+        usage
+        return 0
+        ;;
+      -*)
+        usage_error "unknown option for remove: $1"
+        ;;
+      *)
+        [ -z "$profile" ] || usage_error "unexpected argument: $1"
+        profile="$1"
+        shift
+        ;;
+    esac
+  done
+  [ -n "$profile" ] || usage_error "remove needs a profile name"
+  validate_profile_name "$profile"
+
+  file="$(profile_file "$profile")"
+  rules="$(includes_for_file "$file")"
+  if [ -z "$rules" ] && [ ! -e "$file" ]; then
+    die "profile '$profile' not found (no $file and no include pointing to it)"
+  fi
+  if [ -n "$rules" ]; then
+    while IFS= read -r condition; do
+      remove_include "$condition" "$file"
+    done <<<"$rules"
+  fi
+  if [ -e "$file" ]; then
+    run rm -f "$file"
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf "Dry run: profile '%s' would be removed; nothing was written.\n" "$profile"
+  else
+    printf "Removed profile '%s'\n" "$profile"
+  fi
 }
 
 main() {

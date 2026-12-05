@@ -312,3 +312,87 @@ setup() {
   run git config --global --get-regexp '^includeif\.'
   [ "$status" -ne 0 ]
 }
+
+# --- list and remove (R5, R2) ---------------------------------------------
+
+add_two_profiles() {
+  run_script add acme --name "Jane Doe" --email jane@acme.example \
+    --dir "$HOME/src/acme" --remote 'git@github.com:acme/**'
+  [ "$status" -eq 0 ]
+  run_script add oss --name "Jane Doe" --email jane@oss.example --dir "~/src/oss"
+  [ "$status" -eq 0 ]
+}
+
+@test "list shows every profile with name, email, and rules" {
+  set_default_identity
+  add_two_profiles
+  run_script list
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"acme"*"name:  Jane Doe"*"email: jane@acme.example"* ]]
+  [[ "$output" == *"rule:  folder $HOME/src/acme/"* ]]
+  [[ "$output" == *"rule:  remote git@github.com:acme/**"* ]]
+  [[ "$output" == *"oss"*"email: jane@oss.example"*"rule:  folder ~/src/oss/"* ]]
+}
+
+@test "list without profiles says so" {
+  run_script list
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No profiles"* ]]
+}
+
+@test "remove deletes only that profile's includes and file" {
+  set_default_identity
+  printf '[core]\n\thooksPath = ~/.githooks\n' >>"$GLOBAL_CONFIG"
+  hooks_before="$(grep 'hooksPath' "$GLOBAL_CONFIG")"
+  add_two_profiles
+  make_repo "$HOME/src/acme/project"
+  make_repo "$HOME/src/oss/tool"
+  rm -f "$HOME"/.gitconfig.bak.*
+
+  run_script remove acme
+  [ "$status" -eq 0 ]
+  [ "$(count_backups)" -eq 1 ]
+  [ ! -e "$PROFILES_DIR/acme.gitconfig" ]
+  run git config --global --get-regexp '^includeif\.'
+  [[ "$output" != *"acme.gitconfig"* ]]
+  [[ "$output" == *"oss.gitconfig"* ]]
+  run grep -c 'includeIf' "$GLOBAL_CONFIG"
+  [ "$output" = "1" ]
+  [ "$(grep 'hooksPath' "$GLOBAL_CONFIG")" = "$hooks_before" ]
+  [ "$(git config --global user.email)" = "$DEFAULT_EMAIL" ]
+  [ "$(email_in "$HOME/src/acme/project")" = "$DEFAULT_EMAIL" ]
+  [ "$(email_in "$HOME/src/oss/tool")" = "jane@oss.example" ]
+  [ -f "$PROFILES_DIR/oss.gitconfig" ]
+
+  run_script list
+  [[ "$output" != *"acme"* ]]
+  [[ "$output" == *"oss"* ]]
+}
+
+@test "remove keeps other keys that share the include section" {
+  set_default_identity
+  run_script add acme --name "Jane Doe" --email jane@acme.example --dir "$HOME/src/acme"
+  [ "$status" -eq 0 ]
+  git config --global --add "includeIf.gitdir:$HOME/src/acme/.path" "$HOME/extra.gitconfig"
+  run_script remove acme
+  [ "$status" -eq 0 ]
+  run git config --global --get-all "includeIf.gitdir:$HOME/src/acme/.path"
+  [ "$output" = "$HOME/extra.gitconfig" ]
+}
+
+@test "remove of an unknown profile fails" {
+  set_default_identity
+  run_script remove nobody
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"nobody"* ]]
+}
+
+@test "remove --dry-run prints the plan and leaves HOME unchanged" {
+  set_default_identity
+  add_two_profiles
+  before="$(snapshot_home)"
+  run_script remove acme --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Would remove rule"* ]]
+  [ "$(snapshot_home)" = "$before" ]
+}
