@@ -77,8 +77,227 @@ run() {
   fi
 }
 
+PROFILE_NAME_RE='^[a-z0-9]+(-[a-z0-9]+)*$'
+
+# Folder (gitdir:) and remote (hasconfig:) rules of the profile being added.
+# Counters stand in for ${#array[@]} so empty arrays are safe on bash 3.2.
+DIRS=()
+DIR_COUNT=0
+REMOTES=()
+REMOTE_COUNT=0
+
+has_newline() {
+  case "$1" in
+    *$'\n'*) return 0 ;;
+  esac
+  return 1
+}
+
+# Folder holding the managed profile files.
+profiles_dir() {
+  local base="${XDG_CONFIG_HOME:-}"
+  [ -n "$base" ] || base="$HOME/.config"
+  printf '%s/git/profiles\n' "$base"
+}
+
+profile_file() {
+  printf '%s/%s.gitconfig\n' "$(profiles_dir)" "$1"
+}
+
+validate_profile_name() {
+  [[ "$1" =~ $PROFILE_NAME_RE ]] ||
+    die "invalid profile name '$1': use lowercase kebab-case, for example acme or my-org"
+}
+
+validate_user_name() {
+  [ -n "$1" ] || die "invalid name '': the name must not be empty"
+  if has_newline "$1"; then
+    die "invalid name '$1': the name must be one line"
+  fi
+}
+
+validate_email() {
+  case "$1" in
+    *[[:space:]]*) die "invalid email '$1': it must not contain spaces" ;;
+    ?*@?*) ;;
+    *) die "invalid email '$1': it must contain @" ;;
+  esac
+}
+
+validate_dir() {
+  if has_newline "$1"; then
+    die "invalid folder '$1': it must be one line"
+  fi
+  case "$1" in
+    /* | '~/'*) ;;
+    *) die "invalid folder '$1': use an absolute path or one starting with ~/" ;;
+  esac
+}
+
+validate_remote() {
+  [ -n "$1" ] || die "invalid remote pattern '': it must not be empty"
+  if has_newline "$1"; then
+    die "invalid remote pattern '$1': it must be one line"
+  fi
+}
+
+# Read one line from the terminal; the prompt goes to stderr.
+prompt() {
+  local reply=""
+  read -r -p "$1: " reply || true
+  printf '%s' "$reply"
+}
+
+# Exit with a usage error unless option $1 has a value.
+need_value() {
+  [ "$2" -ge 2 ] || usage_error "$1 needs a value"
+}
+
+# Set key $2 to $3 in profile file $1 unless it already holds exactly that.
+set_profile_value() {
+  local file="$1" key="$2" value="$3" current
+  current="$(git config --file "$file" --get-all "$key" 2>/dev/null || true)"
+  [ "$current" = "$value" ] && return 0
+  run git config --file "$file" --replace-all "$key" "$value"
+}
+
+# Add includeIf.<condition>.path = <file> to the global config unless present.
+ensure_include() {
+  local condition="$1" file="$2" key existing
+  key="includeIf.$condition.path"
+  existing="$(git config --global --get-all "$key" 2>/dev/null || true)"
+  if [ -n "$existing" ] && printf '%s\n' "$existing" | grep -Fxq -- "$file"; then
+    printf 'Rule already present: %s\n' "$condition"
+    return 0
+  fi
+  run git config --global --add "$key" "$file"
+  printf 'Added rule: %s\n' "$condition"
+}
+
 cmd_add() {
-  die "add is not implemented yet"
+  local profile="" name="" email="" reply i
+  local missing=""
+
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --name)
+        need_value "$1" "$#"
+        name="$2"
+        shift 2
+        ;;
+      --name=*)
+        name="${1#*=}"
+        shift
+        ;;
+      --email)
+        need_value "$1" "$#"
+        email="$2"
+        shift 2
+        ;;
+      --email=*)
+        email="${1#*=}"
+        shift
+        ;;
+      --dir)
+        need_value "$1" "$#"
+        DIRS[DIR_COUNT]="$2"
+        DIR_COUNT=$((DIR_COUNT + 1))
+        shift 2
+        ;;
+      --dir=*)
+        DIRS[DIR_COUNT]="${1#*=}"
+        DIR_COUNT=$((DIR_COUNT + 1))
+        shift
+        ;;
+      --remote)
+        need_value "$1" "$#"
+        REMOTES[REMOTE_COUNT]="$2"
+        REMOTE_COUNT=$((REMOTE_COUNT + 1))
+        shift 2
+        ;;
+      --remote=*)
+        REMOTES[REMOTE_COUNT]="${1#*=}"
+        REMOTE_COUNT=$((REMOTE_COUNT + 1))
+        shift
+        ;;
+      -h | --help)
+        usage
+        return 0
+        ;;
+      -*)
+        usage_error "unknown option for add: $1"
+        ;;
+      *)
+        [ -z "$profile" ] || usage_error "unexpected argument: $1"
+        profile="$1"
+        shift
+        ;;
+    esac
+  done
+
+  # Prompt only for missing values, and only on a terminal.
+  if [ -t 0 ]; then
+    [ -n "$profile" ] || profile="$(prompt "Profile name (for example acme)")"
+    [ -n "$name" ] || name="$(prompt "user.name for '$profile'")"
+    [ -n "$email" ] || email="$(prompt "user.email for '$profile'")"
+    if [ $((DIR_COUNT + REMOTE_COUNT)) -eq 0 ]; then
+      reply="$(prompt "Folder for '$profile' (absolute or ~/..., empty to skip)")"
+      if [ -n "$reply" ]; then
+        DIRS[DIR_COUNT]="$reply"
+        DIR_COUNT=$((DIR_COUNT + 1))
+      fi
+      reply="$(prompt "Remote URL pattern for '$profile' (empty to skip)")"
+      if [ -n "$reply" ]; then
+        REMOTES[REMOTE_COUNT]="$reply"
+        REMOTE_COUNT=$((REMOTE_COUNT + 1))
+      fi
+    fi
+  fi
+
+  [ -n "$profile" ] || missing="$missing <profile>"
+  [ -n "$name" ] || missing="$missing --name"
+  [ -n "$email" ] || missing="$missing --email"
+  [ $((DIR_COUNT + REMOTE_COUNT)) -gt 0 ] || missing="$missing --dir/--remote"
+  if [ -n "$missing" ]; then
+    die "missing value(s):$missing. Give them as arguments, or run in a terminal to be prompted."
+  fi
+
+  # Validate everything before the first write.
+  validate_profile_name "$profile"
+  validate_user_name "$name"
+  validate_email "$email"
+  i=0
+  while [ "$i" -lt "$DIR_COUNT" ]; do
+    validate_dir "${DIRS[i]}"
+    case "${DIRS[i]}" in
+      */) ;;
+      *) DIRS[i]="${DIRS[i]}/" ;;
+    esac
+    i=$((i + 1))
+  done
+  i=0
+  while [ "$i" -lt "$REMOTE_COUNT" ]; do
+    validate_remote "${REMOTES[i]}"
+    i=$((i + 1))
+  done
+
+  local file dir
+  file="$(profile_file "$profile")"
+  dir="$(profiles_dir)"
+  [ -d "$dir" ] || run mkdir -p "$dir"
+  set_profile_value "$file" user.name "$name"
+  set_profile_value "$file" user.email "$email"
+  i=0
+  while [ "$i" -lt "$DIR_COUNT" ]; do
+    ensure_include "gitdir:${DIRS[i]}" "$file"
+    i=$((i + 1))
+  done
+  i=0
+  while [ "$i" -lt "$REMOTE_COUNT" ]; do
+    ensure_include "hasconfig:remote.*.url:${REMOTES[i]}" "$file"
+    i=$((i + 1))
+  done
+  printf "Profile '%s' is stored in %s\n" "$profile" "$file"
 }
 
 cmd_list() {
