@@ -66,6 +66,21 @@ require_git() {
     die "git was not found on PATH. Install Git first; this script does not install software."
 }
 
+# Fail unless git is new enough for remote rules (hasconfig:remote.*.url:).
+require_remote_git() {
+  local version major minor
+  version="$(git --version 2>/dev/null || true)"
+  major="$(printf '%s\n' "$version" | sed -n 's/^git version \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1/p')"
+  minor="$(printf '%s\n' "$version" | sed -n 's/^git version \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\2/p')"
+  if [ -z "$major" ] || [ -z "$minor" ]; then
+    die "cannot read the Git version from '$version'; remote rules need Git $MIN_REMOTE_GIT_MAJOR.$MIN_REMOTE_GIT_MINOR or newer"
+  fi
+  if [ "$major" -lt "$MIN_REMOTE_GIT_MAJOR" ] ||
+    { [ "$major" -eq "$MIN_REMOTE_GIT_MAJOR" ] && [ "$minor" -lt "$MIN_REMOTE_GIT_MINOR" ]; }; then
+    die "remote rules need Git $MIN_REMOTE_GIT_MAJOR.$MIN_REMOTE_GIT_MINOR or newer; found $major.$minor"
+  fi
+}
+
 # Run a command that changes files, or only print it under --dry-run.
 run() {
   if [ "$DRY_RUN" -eq 1 ]; then
@@ -292,6 +307,7 @@ cmd_add() {
     validate_remote "${REMOTES[i]}"
     i=$((i + 1))
   done
+  [ "$REMOTE_COUNT" -eq 0 ] || require_remote_git
 
   local file dir
   file="$(profile_file "$profile")"

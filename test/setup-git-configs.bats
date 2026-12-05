@@ -199,3 +199,56 @@ setup() {
   [ "$status" -eq 0 ]
   [ -f "$HOME/.config/git/profiles/acme.gitconfig" ]
 }
+
+# --- remote rules and precedence (R1, R8) ---------------------------------
+
+@test "a remote rule sets the profile email for a matching origin anywhere" {
+  set_default_identity
+  make_repo "$HOME/elsewhere/lib"
+  git -C "$HOME/elsewhere/lib" remote add origin git@github.com:acme/lib.git
+  make_repo "$HOME/elsewhere/other"
+  git -C "$HOME/elsewhere/other" remote add origin git@github.com:someone/other.git
+  run_script add acme --name "Jane Doe" --email jane@acme.example --remote 'git@github.com:acme/**'
+  [ "$status" -eq 0 ]
+  run git config --global --get-all 'includeIf.hasconfig:remote.*.url:git@github.com:acme/**.path'
+  [ "$output" = "$PROFILES_DIR/acme.gitconfig" ]
+  [ "$(email_in "$HOME/elsewhere/lib")" = "jane@acme.example" ]
+  [ "$(email_in "$HOME/elsewhere/other")" = "$DEFAULT_EMAIL" ]
+}
+
+@test "when several rules match, the include added later wins" {
+  set_default_identity
+  make_repo "$HOME/src/acme/fork"
+  git -C "$HOME/src/acme/fork" remote add origin git@github.com:oss/fork.git
+  run_script add acme --name "Jane Doe" --email jane@acme.example --dir "$HOME/src/acme"
+  [ "$status" -eq 0 ]
+  run_script add oss --name "Jane Doe" --email jane@oss.example --remote 'git@github.com:oss/**'
+  [ "$status" -eq 0 ]
+  [ "$(email_in "$HOME/src/acme/fork")" = "jane@oss.example" ]
+}
+
+@test "the earlier include loses also when the folder rule comes last" {
+  set_default_identity
+  make_repo "$HOME/src/acme/fork"
+  git -C "$HOME/src/acme/fork" remote add origin git@github.com:oss/fork.git
+  run_script add oss --name "Jane Doe" --email jane@oss.example --remote 'git@github.com:oss/**'
+  [ "$status" -eq 0 ]
+  run_script add acme --name "Jane Doe" --email jane@acme.example --dir "$HOME/src/acme"
+  [ "$status" -eq 0 ]
+  [ "$(email_in "$HOME/src/acme/fork")" = "jane@acme.example" ]
+}
+
+@test "remote rules on Git 2.35 fail naming 2.36 and write nothing" {
+  set_default_identity
+  before="$(snapshot_home)"
+  run_script_old_git add acme --name "Jane Doe" --email jane@acme.example --remote 'git@github.com:acme/**'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"2.36"* ]]
+  [ "$(snapshot_home)" = "$before" ]
+}
+
+@test "folder rules still work on Git 2.35" {
+  set_default_identity
+  run_script_old_git add acme --name "Jane Doe" --email jane@acme.example --dir "$HOME/src/acme"
+  [ "$status" -eq 0 ]
+}
