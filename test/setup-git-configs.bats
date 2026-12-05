@@ -247,7 +247,7 @@ setup() {
   [ "$(snapshot_home)" = "$before" ]
 }
 
-@test "folder rules still work on Git 2.35" {
+@test "folder rules are still accepted on Git 2.35" {
   set_default_identity
   run_script_old_git add acme --name "Jane Doe" --email jane@acme.example --dir "$HOME/src/acme"
   [ "$status" -eq 0 ]
