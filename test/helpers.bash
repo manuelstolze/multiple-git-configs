@@ -15,6 +15,8 @@ DEFAULT_EMAIL="default@example.com"
 
 setup_env() {
   TEST_HOME="$(mktemp -d "${BATS_TEST_TMPDIR:-${TMPDIR:-/tmp}}/home.XXXXXX")"
+  # Resolve symlinks (macOS /var -> /private/var) so gitdir: rules match.
+  TEST_HOME="$(cd "$TEST_HOME" && pwd -P)"
   export HOME="$TEST_HOME"
   export XDG_CONFIG_HOME="$HOME/.config"
   export GIT_CONFIG_NOSYSTEM=1
@@ -66,4 +68,9 @@ email_in() {
 # Count backup files next to the global config.
 count_backups() {
   find "$HOME" -maxdepth 1 -name '.gitconfig.bak.*' | wc -l | tr -d ' '
+}
+
+# Print the global config keys and values, one per line, sorted.
+global_entries() {
+  git config --global --list 2>/dev/null | LC_ALL=C sort
 }

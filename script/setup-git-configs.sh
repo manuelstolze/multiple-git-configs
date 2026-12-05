@@ -100,6 +100,18 @@ profiles_dir() {
   printf '%s/git/profiles\n' "$base"
 }
 
+# File that `git config --global` writes to: ~/.gitconfig, unless only the
+# XDG file ($XDG_CONFIG_HOME/git/config) exists.
+global_config_path() {
+  local xdg="${XDG_CONFIG_HOME:-}"
+  [ -n "$xdg" ] || xdg="$HOME/.config"
+  if [ ! -f "$HOME/.gitconfig" ] && [ -f "$xdg/git/config" ]; then
+    printf '%s/git/config\n' "$xdg"
+  else
+    printf '%s/.gitconfig\n' "$HOME"
+  fi
+}
+
 profile_file() {
   printf '%s/%s.gitconfig\n' "$(profiles_dir)" "$1"
 }
@@ -171,7 +183,7 @@ ensure_include() {
     return 0
   fi
   run git config --global --add "$key" "$file"
-  printf 'Added rule: %s\n' "$condition"
+  printf 'Added rule: %s (in %s)\n' "$condition" "$(global_config_path)"
 }
 
 cmd_add() {

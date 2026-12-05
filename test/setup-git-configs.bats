@@ -123,3 +123,79 @@ setup() {
   run git config --global --get-all 'includeIf.gitdir:~/src/acme.path'
   [ "$status" -ne 0 ]
 }
+
+# --- folder rules (R1, R2, R9) --------------------------------------------
+
+@test "a folder rule sets the profile email below the folder only" {
+  set_default_identity
+  make_repo "$HOME/src/acme/project"
+  make_repo "$HOME/src/other/project"
+  make_repo "$HOME/src/acme-like/project"
+  run_script add acme --name "Jane Doe" --email jane@acme.example --dir "$HOME/src/acme"
+  [ "$status" -eq 0 ]
+  [ "$(email_in "$HOME/src/acme/project")" = "jane@acme.example" ]
+  [ "$(git -C "$HOME/src/acme/project" config user.name)" = "Jane Doe" ]
+  [ "$(email_in "$HOME/src/other/project")" = "$DEFAULT_EMAIL" ]
+  [ "$(email_in "$HOME/src/acme-like/project")" = "$DEFAULT_EMAIL" ]
+}
+
+@test "a folder rule given with ~/ matches below HOME" {
+  set_default_identity
+  make_repo "$HOME/src/oss/tool"
+  run_script add oss --name "Jane Doe" --email jane@oss.example --dir "~/src/oss"
+  [ "$status" -eq 0 ]
+  [ "$(email_in "$HOME/src/oss/tool")" = "jane@oss.example" ]
+}
+
+@test "the profile file holds only user.name and user.email" {
+  set_default_identity
+  run_script add acme --name "Jane Doe" --email jane@acme.example --dir "$HOME/src/acme"
+  [ "$status" -eq 0 ]
+  run git config --file "$PROFILES_DIR/acme.gitconfig" --list
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 2 ]
+  [ "${lines[0]}" = "user.name=Jane Doe" ]
+  [ "${lines[1]}" = "user.email=jane@acme.example" ]
+}
+
+@test "add changes the global config only by adding includeIf paths" {
+  set_default_identity
+  git config --global core.hooksPath "$HOME/.githooks"
+  before="$(global_entries)"
+  run_script add acme --name "Jane Doe" --email jane@acme.example \
+    --dir "$HOME/src/acme" --dir "~/clients/acme"
+  [ "$status" -eq 0 ]
+  added="$(LC_ALL=C comm -13 <(printf '%s\n' "$before") <(global_entries))"
+  removed="$(LC_ALL=C comm -23 <(printf '%s\n' "$before") <(global_entries))"
+  [ -z "$removed" ]
+  [ "$(printf '%s\n' "$added" | wc -l | tr -d ' ')" -eq 2 ]
+  run grep -cvE '^includeif\..*\.path=' <<<"$added"
+  [ "$output" = "0" ]
+}
+
+@test "an unrelated global setting stays byte-identical after add" {
+  set_default_identity
+  printf '[core]\n\thooksPath = ~/.githooks\n' >>"$GLOBAL_CONFIG"
+  hooks_before="$(grep -n 'hooksPath' "$GLOBAL_CONFIG")"
+  run_script add acme --name "Jane Doe" --email jane@acme.example --dir "$HOME/src/acme"
+  [ "$status" -eq 0 ]
+  [ "$(grep -n 'hooksPath' "$GLOBAL_CONFIG")" = "$hooks_before" ]
+  [ "$(git config --global core.hooksPath)" = "~/.githooks" ]
+}
+
+@test "the profile file honors XDG_CONFIG_HOME" {
+  set_default_identity
+  export XDG_CONFIG_HOME="$HOME/xdg"
+  run_script add acme --name "Jane Doe" --email jane@acme.example --dir "$HOME/src/acme"
+  [ "$status" -eq 0 ]
+  [ -f "$HOME/xdg/git/profiles/acme.gitconfig" ]
+  [ ! -e "$HOME/.config/git/profiles/acme.gitconfig" ]
+}
+
+@test "without XDG_CONFIG_HOME the profile file goes to ~/.config" {
+  set_default_identity
+  unset XDG_CONFIG_HOME
+  run_script add acme --name "Jane Doe" --email jane@acme.example --dir "$HOME/src/acme"
+  [ "$status" -eq 0 ]
+  [ -f "$HOME/.config/git/profiles/acme.gitconfig" ]
+}
