@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Stub git that reports an old version (2.35) and passes every other call
+# to the real git named by REAL_GIT. Used to test the version check.
+set -euo pipefail
+
+if [ "${1:-}" = "--version" ] || [ "${1:-}" = "version" ]; then
+  printf 'git version 2.35.0\n'
+  exit 0
+fi
+
+exec "${REAL_GIT:?REAL_GIT must name the real git}" "$@"
