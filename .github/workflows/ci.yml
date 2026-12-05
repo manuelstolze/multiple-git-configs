@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ShellCheck and bats (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Ubuntu runs the script with bash 5.
+          - os: ubuntu-latest
+            script_bash: bash
+          # macOS runs the script with the system bash 3.2.
+          - os: macos-latest
+            script_bash: /bin/bash
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ShellCheck and bats (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck bats
+
+      - name: Install ShellCheck and bats (macOS)
+        if: runner.os == 'macOS'
+        run: brew install shellcheck bats-core
+
+      - name: Show versions
+        run: |
+          git --version
+          "${{ matrix.script_bash }}" --version | head -n 1
+          shellcheck --version | head -n 2
+          bats --version
+
+      - name: ShellCheck
+        run: shellcheck script/setup-git-configs.sh test/stub/git
+
+      - name: bats
+        env:
+          SCRIPT_BASH: ${{ matrix.script_bash }}
+        run: bats test

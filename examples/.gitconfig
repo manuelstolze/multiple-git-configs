@@ -1,0 +1,20 @@
+# Example global Git config (~/.gitconfig). This folder stands for a home
+# folder. The setup script writes absolute include paths; relative paths,
+# as used here, are resolved from the folder of this file.
+
+# Default identity, used wherever no profile matches.
+[user]
+	name = Jane Doe
+	email = jane@example.com
+
+# Profile "acme": every repository below ~/src/acme/, and every repository
+# with a remote on github.com/acme (needs Git 2.36 or newer).
+[includeIf "gitdir:~/src/acme/"]
+	path = .config/git/profiles/acme.gitconfig
+[includeIf "hasconfig:remote.*.url:git@github.com:acme/**"]
+	path = .config/git/profiles/acme.gitconfig
+
+# Profile "oss": every repository below ~/src/oss/. Includes listed later
+# win when several match.
+[includeIf "gitdir:~/src/oss/"]
+	path = .config/git/profiles/oss.gitconfig
