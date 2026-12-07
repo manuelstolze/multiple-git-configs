@@ -27,7 +27,7 @@ This repository explains that setup and ships a script,
 
 - Git on your `PATH`. Folder rules need any current Git; remote rules
   (`--remote`) need Git 2.36 or newer.
-- bash 3.2 or newer (the macOS default is fine).
+- bash 3.2 or newer
 - Linux or macOS.
 
 ## Quick start
